@@ -247,3 +247,7 @@ export async function setClick(
 ): Promise<LooperState> {
   return postLooper({ action: "click", click: mode });
 }
+
+export async function setBass(enabled: boolean): Promise<LooperState> {
+  return postLooper({ action: "bass", bass: enabled });
+}

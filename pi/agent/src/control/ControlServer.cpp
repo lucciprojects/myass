@@ -543,6 +543,7 @@ std::vector<std::string> ControlServer::handleLoop(
             " beats=" + std::to_string(state.beatsPerBar) +
             " bars=" + std::to_string(state.bars) +
             " click=" + clickName(state.click) +
+            " bass=" + (state.bass ? "1" : "0") +
             " loop=" + std::to_string(state.loopSamples) +
             " rev=" + std::to_string(state.revision) +
             " countdown=" + formatFloat(state.countdownSeconds) +
@@ -692,6 +693,23 @@ std::vector<std::string> ControlServer::handleLoop(
 
         dsp_.loopSetClickMode(mode);
         return {"ok click=" + clickName(mode)};
+    }
+
+    if (action == "bass") {
+        bool enabled = false;
+
+        if (tokens.size() < 3) {
+            return {"error bad_value"};
+        }
+
+        if (tokens[2] == "1") {
+            enabled = true;
+        } else if (tokens[2] != "0") {
+            return {"error bad_value"};
+        }
+
+        dsp_.setBassMode(enabled);
+        return {"ok bass=" + std::string(enabled ? "1" : "0")};
     }
 
     if (action == "level") {

@@ -42,6 +42,11 @@ public:
     bool loopSetBars(int bars);
     void loopSetClickMode(ClickMode mode);
 
+    // Bass mode pitches the live input down one octave before it reaches the
+    // chain and the looper, so takes are recorded as bass.
+    void setBassMode(bool enabled);
+    bool bassMode() const;
+
     // Transfer. A dump copies one chunk under the lock and reports busy rather
     // than reading a buffer that is still being recorded.
     struct LayerDump {
@@ -81,4 +86,15 @@ private:
     // slider. The looper is the one piece of persistent state in the audio
     // path, so it sits beside the chain and shares its lock.
     Looper looper_;
+
+    // Bass mode state. The pitch shifter is intentionally outside the effect
+    // chain so it survives chain clears and is captured into every take.
+    bool bassMode_ = false;
+    static constexpr std::size_t BASS_BUFFER_SAMPLES = 1024;
+    std::vector<float> bassBuffer_;
+    std::size_t bassWrite_ = 0;
+    double bassPhase_ = 0.0;
+    bool bassPrimed_ = false;
+
+    float pitchDownOctave(float input);
 };

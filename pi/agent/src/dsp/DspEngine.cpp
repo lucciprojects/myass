@@ -2,6 +2,7 @@
 
 #include "effects/StandardEffects.h"
 
+#include <cmath>
 #include <utility>
 
 void DspEngine::applyChain(EffectChain chain) {
@@ -11,6 +12,7 @@ void DspEngine::applyChain(EffectChain chain) {
 
 DspEngine::DspEngine(const LooperConfig& looperConfig)
     : looper_(looperConfig) {
+    bassBuffer_.assign(BASS_BUFFER_SAMPLES, 0.0f);
 }
 
 void DspEngine::processBlock(float* buffer, int frames) {
@@ -19,9 +21,12 @@ void DspEngine::processBlock(float* buffer, int frames) {
     for (int frame = 0; frame < frames; ++frame) {
         const float input = buffer[frame];
 
-        // The instrument through the live chain...
-        float sample = input;
+        // Bass mode is applied before everything else, so the live chain and
+        // any take recorded under it both see the octave-down signal.
+        const float pitched = bassMode_ ? pitchDownOctave(input) : input;
 
+        // The instrument through the live chain...
+        float sample = pitched;
         for (const auto& effect : effects_) {
             if (effect->enabled()) {
                 sample = effect->process(sample);
@@ -32,7 +37,7 @@ void DspEngine::processBlock(float* buffer, int frames) {
         // armed. The loop no longer passes through the live board: a take keeps
         // the sound it was recorded with, so changing the board does not
         // re-colour what is already looping.
-        buffer[frame] = sample + looper_.process(input);
+        buffer[frame] = sample + looper_.process(pitched);
     }
 }
 
@@ -105,6 +110,82 @@ void DspEngine::loopSetClickMode(ClickMode mode) {
     looper_.setClickMode(mode);
 }
 
+void DspEngine::setBassMode(bool enabled) {
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    if (enabled == bassMode_) {
+        return;
+    }
+
+    bassMode_ = enabled;
+    bassBuffer_.assign(BASS_BUFFER_SAMPLES, 0.0f);
+    bassWrite_ = 0;
+    bassPhase_ = 0.0;
+    bassPrimed_ = false;
+}
+
+bool DspEngine::bassMode() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return bassMode_;
+}
+
+float DspEngine::pitchDownOctave(float input) {
+    // Prime the delay line with the dry signal so the first block does not
+    // read uninitialised memory. This costs one buffer of latency on enable.
+    if (!bassPrimed_) {
+        bassBuffer_[bassWrite_] = input;
+        bassWrite_ = (bassWrite_ + 1) % BASS_BUFFER_SAMPLES;
+        if (bassWrite_ == 0) {
+            bassPrimed_ = true;
+        }
+        return input;
+    }
+
+    bassBuffer_[bassWrite_] = input;
+
+    const double segment = BASS_BUFFER_SAMPLES / 2.0;
+    double readA = static_cast<double>(bassWrite_) - bassPhase_;
+    double readB = readA - segment;
+
+    auto wrap = [](double position) {
+        while (position < 0.0) {
+            position += BASS_BUFFER_SAMPLES;
+        }
+        while (position >= BASS_BUFFER_SAMPLES) {
+            position -= BASS_BUFFER_SAMPLES;
+        }
+        return position;
+    };
+
+    auto interpolate = [this](double position) {
+        const std::size_t first =
+            static_cast<std::size_t>(position) % BASS_BUFFER_SAMPLES;
+        const std::size_t second = (first + 1) % BASS_BUFFER_SAMPLES;
+        const double fraction = position - std::floor(position);
+
+        return static_cast<float>(
+            (1.0 - fraction) * bassBuffer_[first] +
+            fraction * bassBuffer_[second]
+        );
+    };
+
+    readA = wrap(readA);
+    readB = wrap(readB);
+
+    const double fade = bassPhase_ / segment;
+    const float output =
+        static_cast<float>((1.0 - fade) * interpolate(readA) +
+                           fade * interpolate(readB));
+
+    bassPhase_ += 0.5;
+    if (bassPhase_ >= segment) {
+        bassPhase_ -= segment;
+    }
+
+    bassWrite_ = (bassWrite_ + 1) % BASS_BUFFER_SAMPLES;
+    return output;
+}
+
 DspEngine::LayerDump DspEngine::dumpLayer(
     int layer,
     std::size_t offset,
@@ -175,6 +256,9 @@ LooperState DspEngine::loopState() const {
     std::lock_guard<std::mutex> lock(mutex_);
 
     LooperState state = looper_.state();
+
+    // Bass mode is engine-level state, not looper state.
+    state.bass = bassMode_;
 
     // The looper does not know what board is live; the engine does. Flag each
     // layer so the UI can show whether the paste button would change anything.

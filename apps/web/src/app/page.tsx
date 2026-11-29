@@ -12,7 +12,7 @@ import {
   type OutputState,
 } from "@myass/protocol";
 import { useEffect, useRef, useState } from "react";
-import { getChain, getOutput, putChain, routeOutput } from "./api-client";
+import { getChain, getLooper, getOutput, putChain, routeOutput, setBass } from "./api-client";
 import {
   AddEffectMenu,
   ChainStrip,
@@ -151,6 +151,7 @@ function OutputKey() {
 }
 
 export default function Home() {
+  const queryClient = useQueryClient();
   const [slots, setSlots] = useState<EffectSlot[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [bypass, setBypass] = useState(false);
@@ -171,6 +172,22 @@ export default function Home() {
   });
 
   const chainMutation = useMutation({ mutationFn: putChain });
+
+  const looperQuery = useQuery({
+    queryKey: queryKeys.looper,
+    queryFn: getLooper,
+    retry: 1,
+  });
+
+  const bassMutation = useMutation({
+    mutationFn: setBass,
+    onSuccess: (state) => {
+      queryClient.setQueryData(queryKeys.looper, state);
+    },
+    onError: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.looper });
+    },
+  });
 
   // Adopt whatever the agent already has, but only once, so later local
   // edits are never clobbered by a refetch.
@@ -464,13 +481,24 @@ export default function Home() {
             <button
               className={[
                 styles.button,
-                styles.buttonGhost,
                 bypass ? styles.bypassOn : "",
               ].join(" ")}
               onClick={toggleBypass}
               disabled={slots.length === 0}
             >
               {bypass ? "BYPASSED" : "BYPASS"}
+            </button>
+
+            <button
+              className={[
+                styles.button,
+                looperQuery.data?.bass ? styles.bassOn : "",
+              ].join(" ")}
+              onClick={() => bassMutation.mutate(!(looperQuery.data?.bass ?? false))}
+              disabled={bassMutation.isPending}
+              title="Pitches the guitar down one octave"
+            >
+              {looperQuery.data?.bass ? "BASS ON" : "BASS OFF"}
             </button>
 
             <span style={{ flex: 1 }} />

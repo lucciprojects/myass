@@ -131,6 +131,9 @@ struct LooperState {
     ClickMode click = ClickMode::CountInRecording;
     std::size_t loopSamples = 0;
 
+    // Whether the live input is pitched down one octave.
+    bool bass = false;
+
     // Global change counter. Anything that alters what a project save would
     // capture bumps it; the per-layer counters narrow that down to audio.
     std::uint64_t revision = 0;

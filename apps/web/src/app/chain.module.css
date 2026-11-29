@@ -658,10 +658,13 @@
 }
 
 .bypassOn {
-  border-color: var(--amber-400);
-  background: rgb(255 184 77 / 0.14);
-  color: var(--amber-400);
-  box-shadow: 0 0 0 1px rgb(255 184 77 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.1);
+  border-color: var(--led-yellow);
+  background: linear-gradient(180deg, var(--coffee-300), var(--coffee-400));
+  color: var(--ink-bark);
+  box-shadow:
+    0 0 0 1px var(--led-yellow),
+    0 2px 0 rgb(24 9 2 / 0.5),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
 }
 
 .menu {
@@ -764,6 +767,7 @@
 }
 
 .payloadSummary {
+  display: inline-block;
   cursor: pointer;
   color: var(--ink-husk);
   font-family: var(--font-display);
@@ -787,6 +791,16 @@
   line-height: 1.5;
   overflow-x: auto;
   max-height: 260px;
+}
+
+/* ---------- bass toggle ---------- */
+
+.bassOn {
+  border-color: var(--led-yellow);
+  box-shadow:
+    0 0 0 1px var(--led-yellow),
+    0 2px 0 rgb(24 9 2 / 0.5),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
 }
 
 @media (max-width: 640px) {

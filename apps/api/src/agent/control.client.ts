@@ -346,6 +346,7 @@ export class ControlClient implements OnModuleDestroy {
     // parses; the UI simply never reports a freeze until the firmware catches
     // up with the LOOP state header.
     const paused = optionOf(headerTokens, "paused") === "1";
+    const bass = optionOf(headerTokens, "bass") === "1";
 
     if (
       !Number.isFinite(maxSeconds) ||
@@ -365,6 +366,7 @@ export class ControlClient implements OnModuleDestroy {
       beatsPerBar,
       bars,
       click,
+      bass,
       loopSamples,
       revision,
       layers: lines.slice(1, -1).map(decodeLoopLayer),
@@ -397,6 +399,8 @@ export class ControlClient implements OnModuleDestroy {
       parts.push(String(action.bars ?? 0));
     } else if (action.action === "click") {
       parts.push(action.click ?? "countin-record");
+    } else if (action.action === "bass") {
+      parts.push(action.bass ? "1" : "0");
     } else {
       if (action.value !== undefined) {
         parts.push(action.value.toFixed(4));

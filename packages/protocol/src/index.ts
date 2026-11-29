@@ -92,6 +92,8 @@ export const LooperStateSchema = z.object({
   loopSamples: z.number().int().nonnegative(),
   // Global change counter: anything a project save would capture bumps it.
   revision: z.number().int().nonnegative(),
+  // Whether the live input is being pitched down one octave.
+  bass: z.boolean().default(false),
   layers: z.array(LooperLayerSchema),
 });
 
@@ -199,6 +201,7 @@ export const LooperActionSchema = z
       "tempo",
       "bars",
       "click",
+      "bass",
     ]),
     layer: z.number().int().nonnegative().optional(),
     value: z.number().min(0).max(100).optional(),
@@ -208,16 +211,18 @@ export const LooperActionSchema = z
     // 0 is FREE; the agent rejects anything that does not fit in its buffer.
     bars: z.number().int().min(0).max(64).optional(),
     click: ClickModeSchema.optional(),
+    bass: z.boolean().optional(),
   })
   .refine(
     (action) =>
       action.action === "clear" || action.action === "undo" ||
       action.action === "play" || action.action === "tempo" ||
       action.action === "bars" || action.action === "click" ||
+      action.action === "bass" ||
       action.layer !== undefined,
     {
       message:
-        "record, stop, mute, level and chain all need a layer; play may drive the whole transport; tempo, bars and click need none",
+        "record, stop, mute, level and chain all need a layer; play may drive the whole transport; tempo, bars, click and bass need none",
     },
   )
   .refine((action) => action.action !== "level" || action.value !== undefined, {

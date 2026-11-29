@@ -22,7 +22,7 @@ const LEVEL_DEBOUNCE_MS = 120;
 
 // The max-cap choices offered per layer. The agent clamps to these from the
 // global cap, so 16 is only a default; a boot take can stop shorter by hand.
-const MAX_OPTIONS = [2, 4, 8, 16];
+const MAX_OPTIONS = [2, 4, 8, 16, 32];
 
 const QUERY_KEY = queryKeys.looper;
 
@@ -60,7 +60,7 @@ function predict(state: LooperState, action: LooperAction): LooperState {
 
   const withLayers = (
     layers: LooperLayer[],
-    overrides: { paused?: boolean } = {},
+    overrides: { paused?: boolean; bass?: boolean } = {},
   ): LooperState => ({
     maxSeconds: state.maxSeconds,
     countdownSeconds: state.countdownSeconds,
@@ -71,6 +71,7 @@ function predict(state: LooperState, action: LooperAction): LooperState {
     beatsPerBar: state.beatsPerBar,
     bars: state.bars,
     click: state.click,
+    bass: overrides.bass ?? state.bass,
     loopSamples: state.loopSamples,
     revision: state.revision,
     layers,
@@ -100,6 +101,12 @@ function predict(state: LooperState, action: LooperAction): LooperState {
     }
 
     return withLayers(layers);
+  }
+
+  if (action.action === "bass") {
+    return withLayers(state.layers, {
+      bass: action.bass ?? !state.bass,
+    });
   }
 
   if (action.layer === undefined) {
@@ -205,6 +212,140 @@ function statusOf(layer: LooperLayer): { text: string; tone: string } {
   return { text: "HELD", tone: "" };
 }
 
+function TempoSelect({
+  value,
+  options,
+  onChange,
+  disabled,
+  ariaLabel,
+}: {
+  value: string | number;
+  options: Array<{ value: string | number; label: string }>;
+  onChange: (value: string | number) => void;
+  disabled?: boolean;
+  ariaLabel?: string;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<{ top: number; right: number; width: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!open) {
+      setAnchor(null);
+      return;
+    }
+
+    const trigger = triggerRef.current;
+
+    if (!trigger) {
+      return;
+    }
+
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      setAnchor({
+        top: rect.bottom + 6,
+        right: window.innerWidth - rect.right,
+        width: rect.width,
+      });
+    };
+
+    place();
+
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent) {
+        if (event.key === "Escape") {
+          setOpen(false);
+        }
+
+        return;
+      }
+
+      const target = event.target;
+
+      if (
+        target instanceof Node &&
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  const selected = options.find((option) => option.value === value);
+
+  return (
+    <div className={styles.maxPicker}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={styles.tempoSelectTrigger}
+        onClick={() => {
+          if (!disabled) {
+            setOpen((current) => !current);
+          }
+        }}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+      >
+        {selected?.label ?? String(value)}
+        <span className={styles.tempoSelectArrow} aria-hidden="true">▾</span>
+      </button>
+      {open &&
+        anchor &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className={styles.tempoMenu}
+            role="listbox"
+            style={{ top: anchor.top, right: anchor.right, width: anchor.width, minWidth: anchor.width }}
+          >
+            {options.map((option) => (
+              <button
+                key={String(option.value)}
+                type="button"
+                role="option"
+                aria-selected={option.value === value}
+                className={[
+                  styles.tempoOption,
+                  option.value === value ? styles.tempoOptionActive : "",
+                ].join(" ")}
+                onClick={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
 function LayerRow({
   layer,
   maxSeconds,
@@ -247,6 +388,7 @@ function LayerRow({
   const [menuAnchor, setMenuAnchor] = useState<{
     top: number;
     right: number;
+    width: number;
   } | null>(null);
 
   useEffect(() => {
@@ -266,6 +408,7 @@ function LayerRow({
       setMenuAnchor({
         top: rect.bottom + 6,
         right: window.innerWidth - rect.right,
+        width: rect.width,
       });
     };
 
@@ -483,7 +626,12 @@ function LayerRow({
             ref={menuRef}
             className={styles.maxMenu}
             role="listbox"
-            style={{ top: menuAnchor.top, right: menuAnchor.right }}
+            style={{
+              top: menuAnchor.top,
+              right: menuAnchor.right,
+              width: menuAnchor.width,
+              minWidth: menuAnchor.width,
+            }}
           >
             {MAX_OPTIONS.map((option) => (
               <button
@@ -748,24 +896,66 @@ export function LooperPanel({
       <div className={styles.tempoRow}>
         <label className={styles.tempoField}>
           <span className={styles.tempoLabel}>BPM</span>
-          <input
-            className={styles.tempoInput}
-            type="number"
-            min={40}
-            max={240}
-            value={bpmInput}
-            disabled={locked || tempoMutation.isPending}
-            title={locked ? "Clear all layers to change tempo" : undefined}
-            onChange={(event) => setBpmInput(event.target.value)}
-            onBlur={commitBpm}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                commitBpm();
-              }
-            }}
-            aria-label="Tempo in beats per minute"
-            aria-describedby={locked ? "tempo-lock" : undefined}
-          />
+          <div className={styles.bpmControl}>
+            <input
+              className={styles.tempoInput}
+              type="number"
+              min={40}
+              max={240}
+              value={bpmInput}
+              disabled={locked || tempoMutation.isPending}
+              title={locked ? "Clear all layers to change tempo" : undefined}
+              onChange={(event) => setBpmInput(event.target.value)}
+              onBlur={commitBpm}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  commitBpm();
+                }
+              }}
+              aria-label="Tempo in beats per minute"
+              aria-describedby={locked ? "tempo-lock" : undefined}
+            />
+            <div className={styles.bpmStepper}>
+              <button
+                type="button"
+                className={styles.bpmStep}
+                onClick={() => {
+                  const next = Math.min(
+                    240,
+                    Math.max(40, (state?.bpm ?? 120) + 1),
+                  );
+                  setBpmInput(String(next));
+                  tempoMutation.mutate({
+                    bpm: next,
+                    beats: state?.beatsPerBar ?? 4,
+                  });
+                }}
+                disabled={locked || tempoMutation.isPending}
+                aria-label="Increase BPM"
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                className={styles.bpmStep}
+                onClick={() => {
+                  const next = Math.min(
+                    240,
+                    Math.max(40, (state?.bpm ?? 120) - 1),
+                  );
+                  setBpmInput(String(next));
+                  tempoMutation.mutate({
+                    bpm: next,
+                    beats: state?.beatsPerBar ?? 4,
+                  });
+                }}
+                disabled={locked || tempoMutation.isPending}
+                aria-label="Decrease BPM"
+              >
+                ▼
+              </button>
+            </div>
+          </div>
         </label>
 
         <span className={styles.meterLabel} title="3/4 meter comes later">
@@ -774,40 +964,35 @@ export function LooperPanel({
 
         <label className={styles.tempoField}>
           <span className={styles.tempoLabel}>Bars</span>
-          <select
-            className={styles.tempoSelect}
+          <TempoSelect
             value={state?.bars ?? 0}
+            options={barOptions.map((value) => ({
+              value,
+              label: value === 0 ? "FREE" : String(value),
+            }))}
+            onChange={(value) => barsMutation.mutate(Number(value))}
             disabled={locked || barsMutation.isPending}
-            title={locked ? "Clear all layers to change tempo" : undefined}
-            onChange={(event) => barsMutation.mutate(Number(event.target.value))}
-            aria-label="Loop length in bars"
-          >
-            {barOptions.map((value) => (
-              <option key={value} value={value}>
-                {value === 0 ? "FREE" : value}
-              </option>
-            ))}
-          </select>
+            ariaLabel="Loop length in bars"
+          />
         </label>
 
         <label className={styles.tempoField}>
           <span className={styles.tempoLabel}>Click</span>
-          <select
-            className={styles.tempoSelect}
+          <TempoSelect
             value={state?.click ?? "countin-record"}
-            disabled={locked || clickMutation.isPending}
-            title={locked ? "Clear all layers to change tempo" : undefined}
-            onChange={(event) =>
+            options={[
+              { value: "off", label: "Off" },
+              { value: "countin", label: "Count-in" },
+              { value: "countin-record", label: "Count-in + recording" },
+            ]}
+            onChange={(value) =>
               clickMutation.mutate(
-                event.target.value as "off" | "countin" | "countin-record",
+                value as "off" | "countin" | "countin-record",
               )
             }
-            aria-label="Metronome click mode"
-          >
-            <option value="off">Off</option>
-            <option value="countin">Count-in</option>
-            <option value="countin-record">Count-in + recording</option>
-          </select>
+            disabled={locked || clickMutation.isPending}
+            ariaLabel="Metronome click mode"
+          />
         </label>
 
         {locked && (

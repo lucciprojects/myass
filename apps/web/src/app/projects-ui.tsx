@@ -195,7 +195,14 @@ export function ProjectsBar({
             <div
               className={styles.menu}
               style={{
-                left: geometry.left,
+                right:
+                  exportTriggerRef.current != null
+                    ? Math.max(
+                        16,
+                        window.innerWidth -
+                          exportTriggerRef.current.getBoundingClientRect().right,
+                      )
+                    : undefined,
                 top: geometry.top,
                 bottom: geometry.bottom,
                 maxHeight: geometry.maxHeight,
